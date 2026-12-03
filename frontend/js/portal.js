@@ -1694,6 +1694,7 @@ const Portal = (function () {
             total: list.length,
             certificates: list.filter(function (a) { return !!a.certificate; }).length,
             distinctions: list.filter(function (a) { return /distinction/i.test(a.result || ''); }).length,
+            merit: list.filter(function (a) { return /merit/i.test(a.result || ''); }).length,
             latest: dates.length ? dates[dates.length - 1] : null,
         };
     }
@@ -1713,6 +1714,7 @@ const Portal = (function () {
         const cells = [
             { value: stats.total, label: stats.total === 1 ? 'Achievement' : 'Achievements' },
             { value: stats.distinctions, label: stats.distinctions === 1 ? 'Distinction' : 'Distinctions' },
+            { value: stats.merit || 0, label: 'Merit' },
             { value: stats.latest ? fmtAwardDate(stats.latest) : '—', label: 'Most recent' },
         ];
         return '' +
@@ -1797,7 +1799,7 @@ const Portal = (function () {
 
         if (!list.length) {
             return studentSwitcher() + '<div class="hall">' +
-                hallHero({ total: 0, distinctions: 0, latest: null }) +
+                hallHero({ total: 0, distinctions: 0, merit: 0, latest: null }) +
                 '<div class="card hall__empty">' +
                 (isFaculty()
                     ? emptyState('🏆', 'No achievements recorded for ' + (who || 'this student') +

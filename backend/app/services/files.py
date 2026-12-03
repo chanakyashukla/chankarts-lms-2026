@@ -86,15 +86,31 @@ async def save_upload(file: UploadFile, *, subdir: str, allowed_types: set[str])
     return stored_name, content_type, size, digest
 
 
-def resolve_stored_file(subdir: str, stored_name: str) -> Optional[Path]:
-    """Resolve a stored file, refusing path traversal."""
+def resolve_stored_file(subdir: str, stored_name: str, *, allow_bundled: bool = False) -> Optional[Path]:
+    """Resolve a stored file, refusing path traversal.
+
+    The upload store lives inside the container and is wiped on every
+    redeploy, so files that also ship with the frontend (achievement
+    certificates in ``frontend/assets/certificates/``) fall back to the
+    bundled copy when ``allow_bundled`` is set — seeded certificates stay
+    downloadable across deploys.
+    """
     if "/" in stored_name or "\\" in stored_name or ".." in stored_name:
         return None
     path = (upload_root() / subdir / stored_name).resolve()
     base = (upload_root() / subdir).resolve()
-    if not str(path).startswith(str(base)):
-        return None
-    return path if path.is_file() else None
+    if str(path).startswith(str(base)) and path.is_file():
+        return path
+    if allow_bundled:
+        try:
+            from app.static_frontend import frontend_dir
+            cert_dir = (frontend_dir() / "assets" / "certificates").resolve()
+            bundled = (cert_dir / stored_name).resolve()
+            if str(bundled).startswith(str(cert_dir)) and bundled.is_file():
+                return bundled
+        except Exception:
+            pass
+    return None
 
 
 def safe_filename(name: Optional[str]) -> str:

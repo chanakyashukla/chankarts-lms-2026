@@ -25,7 +25,6 @@ Usage:
 import argparse
 import asyncio
 import sys
-import uuid
 from datetime import date
 from pathlib import Path
 
@@ -186,12 +185,16 @@ def read_asset(name: str) -> dict:
 
 
 def store_asset(uploads: Path, rec: dict, assets: dict) -> tuple:
-    """Copy the certificate into the authorised upload store.
+    """Register the certificate in the authorised upload store.
+
+    stored_name is the SHIPPED asset filename (not a random uuid) so that
+    resolve_stored_file(..., allow_bundled=True) can fall back to
+    frontend/assets/certificates/ after a redeploy wipes the upload store.
 
     Returns (stored_name, original_filename, content_type).
     """
     asset = assets[rec["asset"]]
-    stored_name = f"{uuid.uuid4().hex}{asset['ext']}"
+    stored_name = rec["asset"]
     (uploads / stored_name).write_bytes(asset["data"])
     filename = f"{rec['awarding_body']} - {rec['student']} - {rec['grade_level']}{asset['ext']}"
     return stored_name, filename, asset["content_type"]

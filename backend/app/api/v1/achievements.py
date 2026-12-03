@@ -171,7 +171,9 @@ async def download_certificate(
     current_user: User = Depends(get_current_user),
 ):
     await require_student_access(db, current_user, student_id)
-    path = resolve_stored_file("achievements", stored_name)
+    # allow_bundled: seeded certificates reference frontend/assets/certificates/
+    # files, which survive redeploys (the upload store does not).
+    path = resolve_stored_file("achievements", stored_name, allow_bundled=True)
     if path is None:
         raise HTTPException(status_code=404, detail="Certificate not found")
     return FileResponse(path)
