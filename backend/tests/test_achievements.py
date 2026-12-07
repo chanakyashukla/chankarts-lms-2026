@@ -7,11 +7,13 @@ Student achievements showcase.
 - Historical achievements can be recorded without inventing results.
 """
 import io
+from uuid import UUID
 from datetime import date, timedelta
 
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///./test_achievements.db"
@@ -347,3 +349,69 @@ async def test_students_cannot_publish_their_own_achievement(client, world):
     w = world
     r = await _portal_create(client, w, headers=auth(w["student_a"]))
     assert r.status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# Celebration photos + bundled certificate static URLs
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_photo_and_bundled_certificate_static_urls(client, world):
+    """photo and certificate.static are relative bundled-asset URLs.
+
+    <img> tags cannot attach a Bearer header, so anything the portal shows
+    inline must resolve as a same-origin static file (survives redeploys);
+    the authenticated files/ endpoint stays for download/view.
+    """
+    w = world
+    a = await _create(client, w)
+
+    # set the photo the way the seed script does (model-level, no API write path)
+    async with TestSessionLocal() as db:
+        from app.models.achievement import Achievement as Ach
+        row = (await db.execute(select(Ach).where(Ach.id == UUID(a["id"])))).scalar_one()
+        row.photo_stored_name = "siri-hosangadi-trinity-keyboard-initial.jpg"
+        await db.commit()
+
+    await client.patch(f"/api/v1/admin/achievements/{a['id']}",
+                       json={"is_verified": True}, headers=auth(w["admin"]))
+    rows = (await client.get(f"/api/v1/portal/achievements?student_id={w['sa_id']}",
+                             headers=auth(w["student_a"]))).json()
+    assert len(rows) == 1
+    assert rows[0]["photo"] == "assets/achievement-photos/siri-hosangadi-trinity-keyboard-initial.jpg"
+    # no photo on a record without one
+    assert rows[0]["certificate"] is None
+
+    # a certificate stored under a shipped asset name exposes a static URL
+    async with TestSessionLocal() as db:
+        from app.models.achievement import Achievement as Ach
+        row = (await db.execute(select(Ach).where(Ach.id == UUID(a["id"])))).scalar_one()
+        row.cert_stored_name = "trinity-keyboard-grade1-siri-hosangadi.png"
+        row.cert_filename = "Trinity Grade 1 Keyboard.png"
+        row.cert_content_type = "image/png"
+        await db.commit()
+
+    rows = (await client.get(f"/api/v1/portal/achievements?student_id={w['sa_id']}",
+                             headers=auth(w["student_a"]))).json()
+    cert = rows[0]["certificate"]
+    assert cert["stored_name"] == "trinity-keyboard-grade1-siri-hosangadi.png"
+    assert cert["static"] == "assets/certificates/trinity-keyboard-grade1-siri-hosangadi.png"
+
+    # a certificate that only exists in the upload store has no static URL
+    async with TestSessionLocal() as db:
+        from app.models.achievement import Achievement as Ach
+        row = (await db.execute(select(Ach).where(Ach.id == UUID(a["id"])))).scalar_one()
+        row.cert_stored_name = "not-a-shipped-asset.pdf"
+        await db.commit()
+    rows = (await client.get(f"/api/v1/portal/achievements?student_id={w['sa_id']}",
+                             headers=auth(w["student_a"]))).json()
+    assert rows[0]["certificate"]["static"] is None
+
+    # path-traversal style names never become URLs
+    async with TestSessionLocal() as db:
+        from app.models.achievement import Achievement as Ach
+        row = (await db.execute(select(Ach).where(Ach.id == UUID(a["id"])))).scalar_one()
+        row.photo_stored_name = "../secrets.jpg"
+        await db.commit()
+    rows = (await client.get(f"/api/v1/portal/achievements?student_id={w['sa_id']}",
+                             headers=auth(w["student_a"]))).json()
+    assert rows[0]["photo"] is None

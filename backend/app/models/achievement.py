@@ -42,6 +42,11 @@ class Achievement(Base):
     cert_filename = Column(String(255))
     cert_content_type = Column(String(120))
 
+    # optional celebration photo of the student with their certificate —
+    # a bundled static asset (frontend/assets/achievement-photos/), never an
+    # upload-store file, so it survives redeploys like the certificates do.
+    photo_stored_name = Column(String(80))
+
     is_verified = Column(Boolean, default=False, nullable=False)   # only shown once verified
     is_archived = Column(Boolean, default=False, nullable=False)
 

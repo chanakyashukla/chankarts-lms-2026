@@ -27,11 +27,33 @@ from app.services.notifications import notify_user
 from app.models.user import User
 from app.services.access import get_instructor_for_user, require_student_access
 from app.services.files import BASE_HOMEWORK_TYPES, safe_filename, save_upload, resolve_stored_file
+from app.static_frontend import frontend_dir
 
 portal_router = APIRouter()
 admin_router = APIRouter()
 
 _CATEGORIES = {"exam", "recital", "competition", "certification", "award", "milestone"}
+
+
+def _bundled_asset_url(*parts: str) -> Optional[str]:
+    """Relative URL for a file that ships inside frontend/assets/, or None.
+
+    Bundled assets are served same-origin without authentication (the SPA
+    <img> tags cannot attach a Bearer header), and they survive redeploys
+    — unlike the upload store. Used for seeded certificates and celebration
+    photos; the path is relative so it resolves under any mount point
+    (/academy/ in production, the GitHub Pages preview, …).
+    """
+    name = parts[-1]
+    if not name or "/" in name or "\\" in name or ".." in name:
+        return None
+    try:
+        target = frontend_dir().joinpath(*parts)
+        if target.is_file():
+            return "/".join(parts)
+    except OSError:
+        return None
+    return None
 
 
 async def require_achievement_access(db: AsyncSession, user: User, student_id) -> None:
@@ -91,6 +113,10 @@ class AchievementPatch(BaseModel):
 
 
 def _serialize(a: Achievement) -> dict:
+    cert_static = _bundled_asset_url("assets", "certificates", a.cert_stored_name) \
+        if a.cert_stored_name else None
+    photo_url = _bundled_asset_url("assets", "achievement-photos", a.photo_stored_name) \
+        if a.photo_stored_name else None
     return {
         "id": str(a.id),
         "student_id": str(a.student_id),
@@ -105,9 +131,11 @@ def _serialize(a: Achievement) -> dict:
         "verify_url": a.verify_url,
         "certificate": (
             {"filename": a.cert_filename, "content_type": a.cert_content_type,
-             "stored_name": a.cert_stored_name}
+             "stored_name": a.cert_stored_name, "static": cert_static}
             if a.cert_stored_name else None
         ),
+        # celebration photo of the student with the certificate (bundled asset)
+        "photo": photo_url,
         "is_verified": bool(a.is_verified),
         "is_archived": bool(a.is_archived),
         "created_at": a.created_at.isoformat() if a.created_at else None,

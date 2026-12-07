@@ -1847,6 +1847,146 @@ body.body--portal #app > .footer {
     font-weight: 700;
 }
 
+/* ---------- Proud Moments: the celebration-photo gallery ---------- */
+.hall__proud {
+    position: relative;
+    padding: 24px 24px 22px;
+    border: 1px solid #E2D4B4;
+    border-radius: var(--r-xl);
+    background:
+        radial-gradient(120% 140% at 10% -30%, rgba(213, 177, 94, 0.20), transparent 55%),
+        linear-gradient(180deg, #FFFDF7 0%, #F7F1E3 100%);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+}
+
+.hall__proud-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.hall__eyebrow--dark {
+    color: var(--gold);
+}
+
+.hall__proud-title {
+    margin: 4px 0 0;
+    font-family: var(--font-display);
+    font-size: clamp(22px, 3vw, 28px);
+    line-height: 1.15;
+    color: var(--ink);
+}
+
+.hall__proud-sub {
+    margin: 0;
+    max-width: 46ch;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-2);
+}
+
+.hall__proud-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 18px;
+}
+
+.hall-photo {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.hall-photo__frame {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 10px 10px 10px;
+    border: 1px solid #E2D4B4;
+    border-radius: var(--r-lg);
+    background: linear-gradient(180deg, #FFFFFF 0%, #F7F2E7 100%);
+    box-shadow: var(--shadow-gold);
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.hall-photo__frame:hover,
+.hall-photo__frame:focus-visible {
+    transform: translateY(-3px);
+    box-shadow: 0 16px 34px rgba(181, 138, 53, 0.36);
+}
+
+.hall-photo__frame img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: contain;      /* the whole certificate stays visible — never crop */
+    object-position: center;
+    border-radius: 10px;
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+}
+
+.hall-photo__badge {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    padding: 5px 12px;
+    border-radius: var(--r-pill);
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: #14140F;
+    background: linear-gradient(180deg, var(--gold-bright), var(--gold));
+    box-shadow: var(--shadow-gold);
+}
+
+.hall-photo__zoom {
+    position: absolute;
+    left: 20px;
+    bottom: 20px;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink);
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #E2D4B4;
+    opacity: 0;
+    transition: opacity 0.16s ease;
+}
+
+.hall-photo__frame:hover .hall-photo__zoom,
+.hall-photo__frame:focus-visible .hall-photo__zoom {
+    opacity: 1;
+}
+
+.hall-photo__cap {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+    text-align: center;
+}
+
+@media (max-width: 720px) {
+    .hall__proud {
+        padding: 18px 16px;
+    }
+    .hall__proud-grid {
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 12px;
+    }
+}
+
 .hall__foot {
     margin: 0 4px;
     text-align: center;

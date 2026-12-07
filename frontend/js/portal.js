@@ -576,11 +576,17 @@ const Portal = (function () {
             '<div class="hall-strip__row">' +
             list.map(function (a) {
                 const href = certificateHref(a);
-                const thumb = href && isImageCert(a)
-                    ? '<img class="hall-strip__thumb" src="' + esc(href) + '" alt="" loading="lazy">'
-                    : '<span class="hall-strip__thumb hall-strip__thumb--icon" aria-hidden="true">' +
-                        (ACHIEVEMENT_ICONS[a.category] || '🏆') + '</span>';
-                return '<button type="button" class="hall-strip__item" data-action="view-certificate" data-id="' + esc(a.id) + '">' +
+                // the celebration photo (the student with their certificate)
+                // beats the certificate scan as a thumbnail — it is the human
+                // moment; fall back to the certificate, then the category icon.
+                const thumb = a.photo
+                    ? '<img class="hall-strip__thumb" src="' + esc(a.photo) + '" alt="" loading="lazy">'
+                    : href && isImageCert(a)
+                        ? '<img class="hall-strip__thumb" src="' + esc(href) + '" alt="" loading="lazy">'
+                        : '<span class="hall-strip__thumb hall-strip__thumb--icon" aria-hidden="true">' +
+                            (ACHIEVEMENT_ICONS[a.category] || '🏆') + '</span>';
+                return '<button type="button" class="hall-strip__item" data-action="' +
+                    (a.photo ? 'view-photo' : 'view-certificate') + '" data-id="' + esc(a.id) + '">' +
                     thumb +
                     '<span class="hall-strip__text">' +
                     '<strong>' + esc(a.title) + '</strong>' +
@@ -1688,6 +1694,29 @@ const Portal = (function () {
         if (dl) dl.addEventListener('click', function () { downloadCertificate(a); });
     }
 
+    // Full-size view of the celebration photo (the student with their
+    // certificate in hand) — shown un-cropped, with the award it belongs to.
+    function viewPhoto(a) {
+        if (!a || !a.photo) return;
+        const bits = [a.awarding_body, a.grade_level, fmtAwardDate(a.achieved_on)].filter(Boolean).join(' · ');
+        const body = '' +
+            '<div class="cert-view">' +
+            '<img class="cert-view__img cert-view__img--photo" src="' + esc(a.photo) +
+                '" alt="' + esc(a.title) + ' — ' + esc(selectedStudentName() || 'student') + '">' +
+            (a.description ? '<p class="cert-view__desc">' + esc(a.description) + '</p>' : '') +
+            '<div class="btn-row">' +
+            (certificateHref(a)
+                ? '<button class="btn-p btn-p--auto" type="button" data-photo-cert>View certificate</button>'
+                : '') +
+            '<button class="btn-p btn-p--auto btn-p--ghost" type="button" data-modal-close>Close</button>' +
+            '</div></div>';
+        const modal = openModal(modalShell(a.title, bits, body));
+        const panel = modal.querySelector('.modal-p');
+        if (panel) panel.classList.add('modal-p--cert');
+        const openCert = modal.querySelector('[data-photo-cert]');
+        if (openCert) openCert.addEventListener('click', function () { viewCertificate(a); });
+    }
+
     function hallStats(list) {
         const dates = list.map(function (a) { return a.achieved_on; }).filter(Boolean).sort();
         return {
@@ -1733,6 +1762,38 @@ const Portal = (function () {
             cells.map(function (c) {
                 return '<div class="hall__stat"><strong>' + esc(String(c.value)) + '</strong>' +
                     '<span>' + esc(c.label) + '</span></div>';
+            }).join('') +
+            '</div></section>';
+    }
+
+    // "Proud Moments" — the celebration photos (student holding their
+    // certificate) presented as a grand gallery above the achievement grid.
+    // Only achievements that actually carry a photo appear here.
+    function proudMoments(list) {
+        const photos = list.filter(function (a) { return !!a.photo; });
+        if (!photos.length) return '';
+        return '' +
+            '<section class="hall__proud">' +
+            '<div class="hall__proud-head">' +
+            '<div>' +
+            '<p class="hall__eyebrow hall__eyebrow--dark">Hard work, made visible</p>' +
+            '<h3 class="hall__proud-title">Proud Moments</h3>' +
+            '</div>' +
+            '<p class="hall__proud-sub">Every one of these was earned in the studio — ' +
+            'exam day, result day, and the certificate in hand.</p>' +
+            '</div>' +
+            '<div class="hall__proud-grid">' +
+            photos.map(function (a) {
+                const caption = [a.title, fmtAwardDate(a.achieved_on)].filter(Boolean).join(' · ');
+                return '<figure class="hall-photo">' +
+                    '<button type="button" class="hall-photo__frame" data-action="view-photo" data-id="' +
+                        esc(a.id) + '" aria-label="View the photo for ' + esc(a.title) + '">' +
+                    '<img src="' + esc(a.photo) + '" alt="' + esc(a.title) + '" loading="lazy">' +
+                    (a.result ? '<span class="hall-photo__badge">' + esc(a.result) + '</span>' : '') +
+                    '<span class="hall-photo__zoom" aria-hidden="true">⤢</span>' +
+                    '</button>' +
+                    '<figcaption class="hall-photo__cap">' + esc(caption) + '</figcaption>' +
+                    '</figure>';
             }).join('') +
             '</div></section>';
     }
@@ -1812,6 +1873,7 @@ const Portal = (function () {
 
         return studentSwitcher() + '<div class="hall">' +
             hallHero(hallStats(list)) +
+            proudMoments(list) +
             '<div class="hall__bar">' +
             (isFaculty()
                 ? '<p class="hall__bar-note">Showing ' + esc(who || 'your student') + ' — changes are visible to the family immediately.</p>' +
@@ -2223,6 +2285,11 @@ const Portal = (function () {
             if (action === 'view-certificate') {
                 const shown = findAchievement(id);
                 if (shown) viewCertificate(shown);
+                return;
+            }
+            if (action === 'view-photo') {
+                const shot = findAchievement(id);
+                if (shot) viewPhoto(shot);
                 return;
             }
             if (action === 'download-certificate') {

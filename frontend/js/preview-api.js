@@ -441,11 +441,64 @@
         save(DB);
     }
 
+    // ---------- celebration photos: the student holding their certificate ----------
+    // Photos ship with the site (assets/achievement-photos/) and are linked
+    // to the exact achievement they belong to — matched on student + title,
+    // never guessed. Same mapping as the production seed script.
+    function seedAchievementPhotos() {
+        if ((DB.seed_version || 0) >= 5) return;
+        var PHOTO_DIR = 'assets/achievement-photos/';
+        var links = [
+            {
+                student: 'Prakhyaat Verma',
+                title: 'Rockschool Ukulele Entry Level — Distinction',
+                file: 'prakhyaat-verma-rsl-ukulele.jpg'
+            },
+            {
+                student: 'Raina Singh',
+                title: 'Trinity Initial Electronic Keyboard — Distinction',
+                file: 'raina-singh-trinity-keyboard-initial.jpg'
+            },
+            {
+                student: 'Sana Muttalli',
+                title: 'Trinity Initial Electronic Keyboard — Distinction',
+                file: 'sana-muttalli-trinity-keyboard-initial.jpg'
+            },
+            {
+                student: 'Siri Hosangadi',
+                title: 'Trinity Initial Electronic Keyboard — Distinction',
+                file: 'siri-hosangadi-trinity-keyboard-initial.jpg'
+            }
+        ];
+        var linked = 0;
+        links.forEach(function (link) {
+            var st = DB.students.filter(function (s) {
+                return (s.first_name + ' ' + s.last_name) === link.student;
+            })[0];
+            if (!st) return;
+            DB.achievements.forEach(function (a) {
+                if (a.student_id === st.id && a.title === link.title && !a.photo) {
+                    a.photo = PHOTO_DIR + link.file;
+                    linked++;
+                }
+            });
+        });
+        if (linked) {
+            DB.audit.push({
+                id: uid('a'), action: 'demo.seeded', entity: 'achievement_photos',
+                at: new Date().toISOString(),
+                note: linked + ' celebration photo(s) linked to the Hall of Fame'
+            });
+        }
+        DB.seed_version = 5;
+        save(DB);
+    }
+
     var seedReady = null;
     async function ensureSeed() {
         if (seedReady) return seedReady;
         seedReady = (async function () {
-            if (DB.users.length) { seedCertificates(); seedPathways(); return; }
+            if (DB.users.length) { seedCertificates(); seedPathways(); seedAchievementPhotos(); return; }
             var now = new Date();
 
             function addUser(username, role, name) {
@@ -649,6 +702,7 @@
             save(DB);
             seedCertificates();   // verified certificates for the Hall of Fame
             seedPathways();       // exam plans + milestone goals for every student
+            seedAchievementPhotos(); // celebration photos for the Proud Moments gallery
         })();
         return seedReady;
     }
