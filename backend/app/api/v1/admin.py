@@ -2102,6 +2102,221 @@ async def admin_save_monthly_schedule(
 
 
 # ========================================
+# Permanent weekly slot: timetable row + upcoming dated sessions in one action
+# ========================================
+class PermanentSlotIn(BaseModel):
+    enrollment_id: Optional[UUID] = None
+    day: str                      # monday..sunday
+    start_time: str               # HH:MM
+    end_time: str                 # HH:MM
+    instructor_id: Optional[UUID] = None
+    months: int = 3               # generate dated sessions this many months ahead (1-12)
+    effective_date: Optional[str] = None   # YYYY-MM-DD (default today)
+    is_online: bool = False
+    location: Optional[str] = None
+
+
+@router.post("/students/{student_id}/permanent-slot")
+async def create_permanent_slot(
+    student_id: UUID,
+    body: PermanentSlotIn,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role([UserRole.ADMIN])),
+):
+    """Set a student's permanent weekly slot in ONE action.
+
+    Records the recurring timetable row (class_schedules) and generates the
+    upcoming dated sessions (class_sessions) for the next `months` months:
+
+    - idempotent: exact duplicate dates are skipped and an identical
+      existing timetable row is reused — re-run any time to extend the horizon
+    - package cap respected per month: extra weekday occurrences stay FREE
+      for rescheduled/make-up classes (same rule as monthly scheduling)
+    - overlaps with existing dated classes or another weekly row block the
+      row; conflicting dates are skipped and reported, never overwritten
+    """
+    import calendar as _cal
+    student = (await db.execute(select(Student).where(Student.id == student_id))).scalar_one_or_none()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found")
+    enrollment = await _resolve_student_enrollment(db, student, body.enrollment_id)
+
+    day = (body.day or "").strip().lower()
+    if day not in _WEEKDAYS:
+        raise HTTPException(status_code=400, detail=f"Invalid weekday: {body.day}")
+    try:
+        s_t = dtime.fromisoformat(body.start_time)
+        e_t = dtime.fromisoformat(body.end_time)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Times must be HH:MM")
+    if s_t >= e_t:
+        raise HTTPException(status_code=400, detail="End time must be after start time")
+    if not (1 <= body.months <= 12):
+        raise HTTPException(status_code=400, detail="months must be between 1 and 12")
+
+    instructor_id = body.instructor_id or enrollment.instructor_id
+    instructor = None
+    if instructor_id:
+        instructor = (await db.execute(
+            select(Instructor).where(Instructor.id == instructor_id))).scalar_one_or_none()
+    if not instructor:
+        raise HTTPException(status_code=400,
+                            detail="Assign an instructor to the enrolment before setting a permanent slot")
+    if not instructor.is_active:
+        raise HTTPException(status_code=400, detail="That instructor is deactivated")
+
+    try:
+        eff = date.fromisoformat(body.effective_date) if body.effective_date else date.today()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="effective_date must be YYYY-MM-DD")
+    if eff < date.today():
+        raise HTTPException(status_code=400, detail="effective_date cannot be in the past")
+
+    weekday_ix = _WEEKDAYS.index(day)
+
+    # candidate dates: every matching weekday from eff through `months` months
+    candidates: list[date] = []
+    months_set: list[tuple[int, int]] = []
+    y, m = eff.year, eff.month
+    for off in range(body.months):
+        mm = m + off
+        yy = y + (mm - 1) // 12
+        mm = (mm - 1) % 12 + 1
+        months_set.append((yy, mm))
+        first = date(yy, mm, 1)
+        last = date(yy, mm, _cal.monthrange(yy, mm)[1])
+        d = _first_weekday_on_or_after(max(first, eff), weekday_ix)
+        while d <= last:
+            candidates.append(d)
+            d += timedelta(days=7)
+
+    # an identical active timetable row is reused (re-run = extend, not duplicate)
+    existing_rows = (await db.execute(
+        select(ClassSchedule).where(
+            ClassSchedule.enrollment_id == enrollment.id,
+            ClassSchedule.is_active.is_(True)))).scalars().all()
+    same_row = next((r for r in existing_rows
+                     if r.day_of_week == day and r.start_time == s_t and r.end_time == e_t), None)
+
+    # refuse an OVERLAPPING weekly row (same day, intersecting hours) on any
+    # of this student's enrolments — the permanent slot must not collide
+    for r in existing_rows:
+        if same_row is not None and r.id == same_row.id:
+            continue
+        if r.day_of_week == day and _slot_overlaps(s_t, e_t, r.start_time, r.end_time):
+            raise HTTPException(status_code=409, detail={
+                "message": f"This student already has a weekly class on {day.capitalize()}s "
+                           f"{_fmt12(r.start_time)}-{_fmt12(r.end_time)} — adjust or delete that "
+                           f"slot before adding this one.",
+            })
+
+    # existing dated sessions on the candidate dates (exact duplicates are skipped)
+    existing_on_dates = (await db.execute(
+        select(ClassSession).where(
+            ClassSession.student_id == student_id,
+            ClassSession.scheduled_date.in_(candidates) if candidates else ClassSession.id.is_(None),
+            ClassSession.status.notin_(("cancelled", "rescheduled"))))).scalars().all()
+    existing_keys = {(s.scheduled_date, s.scheduled_start) for s in existing_on_dates}
+
+    # per-month active totals for the package cap
+    cap = _expected_classes(enrollment.fee_plan)
+    active_per_month: dict[tuple[int, int], int] = {}
+    for (yy, mm) in months_set:
+        first = date(yy, mm, 1)
+        last = date(yy, mm, _cal.monthrange(yy, mm)[1])
+        active_per_month[(yy, mm)] = (await db.execute(
+            select(func.count(ClassSession.id)).where(
+                ClassSession.student_id == student_id,
+                ClassSession.scheduled_date >= first,
+                ClassSession.scheduled_date <= last,
+                ClassSession.status.notin_(("cancelled", "rescheduled"))))).scalar() or 0
+
+    exclude_ids = [same_row.id] if same_row is not None else []
+    to_create: list[date] = []
+    held: list[str] = []
+    skipped_conflicts: list[dict] = []
+    warnings: list[str] = []
+    dupes = 0
+
+    for d in candidates:
+        if (d, s_t) in existing_keys:
+            dupes += 1
+            continue
+        mk = (d.year, d.month)
+        if cap and active_per_month[mk] >= cap:
+            held.append(d.isoformat())
+            continue
+        conflicts = await _slot_conflict_list(
+            db, student_id, instructor.id, d, s_t, e_t,
+            exclude_schedule_ids=exclude_ids,
+            own_enrollment_id=enrollment.id)
+        if conflicts:
+            skipped_conflicts.append({"date": d.isoformat(),
+                                      "messages": [c["message"] for c in conflicts]})
+            continue
+        t_status, t_msg = await _travel_status(
+            db, instructor, d, s_t, e_t,
+            is_online=body.is_online, location=body.location)
+        if t_status == "travel_insufficient":
+            skipped_conflicts.append({"date": d.isoformat(), "messages": [t_msg or "Travel time too short"]})
+            continue
+        if t_status == "needs_clarification" and t_msg and t_msg not in warnings:
+            warnings.append(t_msg)
+        to_create.append(d)
+        active_per_month[mk] += 1
+
+    # the weekly timetable row itself (reused when identical one exists)
+    schedule_created = False
+    schedule_id = str(same_row.id) if same_row is not None else None
+    if same_row is None:
+        row = ClassSchedule(
+            id=uuid.uuid4(), enrollment_id=enrollment.id, instructor_id=instructor.id,
+            day_of_week=day, start_time=s_t, end_time=e_t, frequency="weekly",
+            is_online=body.is_online, location=body.location,
+            is_active=True, start_date=eff, end_date=None,
+        )
+        db.add(row)
+        await db.flush()
+        schedule_created = True
+        schedule_id = str(row.id)
+
+    created_rows = []
+    for d in to_create:
+        r = ClassSession(
+            id=uuid.uuid4(), enrollment_id=enrollment.id, student_id=student_id,
+            instructor_id=instructor.id, scheduled_date=d, scheduled_start=s_t, scheduled_end=e_t,
+            status=SessionStatus.SCHEDULED, billing_month=f"{d.year:04d}-{d.month:02d}",
+            counts_toward_package=True, created_by=current_user.id,
+        )
+        db.add(r)
+        created_rows.append(r)
+    await db.flush()
+
+    await record_audit(
+        db, action="student.permanent_slot_set", entity_type="student", entity_id=str(student_id),
+        actor_user_id=current_user.id, actor_role=current_user.role.value,
+        summary=(f"Permanent slot {day.capitalize()}s {_fmt12(s_t)}-{_fmt12(e_t)} with "
+                 f"{instructor.first_name} {instructor.last_name}: {len(created_rows)} class(es) created"
+                 + (f", {dupes} already existed" if dupes else "")
+                 + (f", {len(held)} kept free for reschedules (plan cap)" if held else "")
+                 + (f", {len(skipped_conflicts)} date(s) skipped (conflicts)" if skipped_conflicts else "")),
+    )
+    return {
+        "schedule_id": schedule_id,
+        "schedule_created": schedule_created,
+        "sessions_created": [{"date": r.scheduled_date.isoformat(),
+                              "start": r.scheduled_start.strftime("%H:%M"),
+                              "end": r.scheduled_end.strftime("%H:%M")} for r in created_rows],
+        "skipped_duplicates": dupes,
+        "held_for_reschedule": held,
+        "skipped_conflicts": skipped_conflicts,
+        "warnings": warnings,
+        "plan_cap": cap,
+        "months": [f"{yy:04d}-{mm:02d}" for yy, mm in months_set],
+    }
+
+
+# ========================================
 # Recurring schedule changes: availability + instructor travel buffer
 # ========================================
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]

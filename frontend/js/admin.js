@@ -4177,6 +4177,34 @@ const Admin = (function() {
             </div>
             <div id="scPreviewArea" style="margin-bottom:22px"></div>
             <h3 style="margin-bottom:12px;">Fixed Weekly Timetable</h3>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+                <button class="btn btn--primary btn--sm" onclick="Admin.wsPermanentToggle()">⭐ Permanent slot…</button>
+                <span style="font-size:0.78rem;color:var(--color-text-muted,#706B60)">One action — saves the weekly timetable <em>and</em> creates the upcoming dated classes (monthly package cap respected). Re-run any time to extend further ahead.</span>
+            </div>
+            ${studentWs.permanentNotice ? `<div style="color:var(--color-success,#2E7D32);font-size:0.85rem;margin-bottom:10px">${escapeHtml(studentWs.permanentNotice)}</div>` : ''}
+            ${studentWs.permanentOpen ? (() => {
+                const enrInst = (monthly && monthly.enrollments && monthly.enrollments[0] && monthly.enrollments[0].instructor_id) || '';
+                const today = new Date().toISOString().slice(0, 10);
+                return `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;padding:10px;border:1px solid var(--color-border,#E2D4B4);border-radius:8px;background:#FFFDF7">
+                    <label>Day
+                        <select id="psDay" style="margin-left:6px">
+                            ${['monday','tuesday','wednesday','thursday','friday','saturday','sunday'].map(d => `<option value="${d}">${d.charAt(0).toUpperCase()+d.slice(1)}</option>`).join('')}
+                        </select></label>
+                    <label>Start <input type="time" id="psStart" value="10:30" style="margin-left:4px"></label>
+                    <label>End <input type="time" id="psEnd" value="11:30" style="margin-left:4px"></label>
+                    <label>Instructor
+                        <select id="psInstructor" style="margin-left:6px">
+                            ${(instructors || []).map(i => `<option value="${i.id}" ${i.id === enrInst ? 'selected' : ''}>${escapeHtml(i.full_name || i.login_id || i.id)}</option>`).join('')}
+                        </select></label>
+                    <label>Months
+                        <select id="psMonths" style="margin-left:6px">
+                            ${[1,3,6,12].map(n => `<option value="${n}" ${n === 6 ? 'selected' : ''}>${n}</option>`).join('')}
+                        </select></label>
+                    <label>From <input type="date" id="psEff" value="${today}" style="margin-left:4px"></label>
+                    <button class="btn btn--primary btn--sm" onclick="Admin.wsPermanentSave()">Create permanent slot</button>
+                    <button class="btn btn--secondary btn--sm" onclick="Admin.wsPermanentToggle()">Cancel</button>
+                </div>`;
+            })() : ''}
             ${schedules.length ? `<table class="admin-table"><thead><tr><th>Day</th><th>Time</th><th>Instrument</th><th>Instructor</th><th>Status</th><th></th></tr></thead>
                 <tbody>${schedRows}</tbody></table>`
                 : '<p class="admin-empty__text">No recurring schedule recorded for this student</p>'}
@@ -5094,6 +5122,60 @@ const Admin = (function() {
         }
         studentWs.pendingSlots = studentWs.pendingSlots.concat(gen);
         render();
+    }
+
+    function wsPermanentToggle() {
+        studentWs.permanentOpen = !studentWs.permanentOpen;
+        studentWs.permanentNotice = '';
+        render();
+    }
+
+    async function wsPermanentSave() {
+        const sid = studentWs.studentId;
+        const g = id => (document.getElementById(id) || {}).value || '';
+        const body = {
+            day: g('psDay'),
+            start_time: g('psStart'),
+            end_time: g('psEnd'),
+            instructor_id: g('psInstructor') || null,
+            months: parseInt(g('psMonths') || '3', 10),
+            effective_date: g('psEff') || null,
+        };
+        if (!body.day || !body.start_time || !body.end_time) {
+            showToast('Choose a day and start/end times', 'error');
+            return;
+        }
+        try {
+            const resp = await fetch(apiOrigin() + `/api/v1/admin/students/${sid}/permanent-slot`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token() ? { 'Authorization': `Bearer ${token()}` } : {}),
+                },
+                body: JSON.stringify(body),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+                const det = data.detail;
+                showToast((det && det.message) || (typeof det === 'string' ? det : 'Could not set the permanent slot'), 'error');
+                return;
+            }
+            const created = (data.sessions_created || []).length;
+            let note = `Permanent slot set — ${created} class(es) created over ${((data.months || []).length)} month(s)`;
+            if (data.skipped_duplicates) note += `, ${data.skipped_duplicates} already existed`;
+            if ((data.held_for_reschedule || []).length) note += `, ${data.held_for_reschedule.length} kept free for reschedules (plan cap)`;
+            if ((data.skipped_conflicts || []).length) note += `, ${data.skipped_conflicts.length} date(s) skipped: ` +
+                data.skipped_conflicts.map(c => c.date).join(', ');
+            if ((data.warnings || []).length) note += ` — note: ${data.warnings[0]}`;
+            studentWs.permanentNotice = note + '.';
+            studentWs.permanentOpen = false;
+            delete studentWs.data.classes;
+            await loadWsTab('classes');
+            render();
+            showToast('Permanent slot saved');
+        } catch (e) {
+            showToast(e.message || 'Save failed', 'error');
+        }
     }
 
     async function wsSaveMonthly() {
@@ -7387,6 +7469,8 @@ const Admin = (function() {
         wsRemoveSlot(ix) { wsRemoveSlot(ix); },
         wsGenerateWeekly() { wsGenerateWeekly(); },
         wsSaveMonthly() { wsSaveMonthly(); },
+        wsPermanentToggle() { wsPermanentToggle(); },
+        wsPermanentSave() { wsPermanentSave(); },
         createInstructorModal() {
             createInstructorModal();
         },
