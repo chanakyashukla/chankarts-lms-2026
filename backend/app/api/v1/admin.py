@@ -2202,8 +2202,9 @@ async def create_permanent_slot(
     same_row = next((r for r in existing_rows
                      if r.day_of_week == day and r.start_time == s_t and r.end_time == e_t), None)
 
-    # refuse an OVERLAPPING weekly row (same day, intersecting hours) on any
-    # of this student's enrolments — the permanent slot must not collide
+    # refuse an OVERLAPPING weekly row (same day, intersecting hours): on any
+    # of this student's enrolments, or on the instructor's timetable for any
+    # other student — an unusable row would also block everyone else's saves
     for r in existing_rows:
         if same_row is not None and r.id == same_row.id:
             continue
@@ -2212,6 +2213,19 @@ async def create_permanent_slot(
                 "message": f"This student already has a weekly class on {day.capitalize()}s "
                            f"{_fmt12(r.start_time)}-{_fmt12(r.end_time)} — adjust or delete that "
                            f"slot before adding this one.",
+            })
+    student_enr_ids = [e.id for e in (await db.execute(
+        select(Enrollment).where(Enrollment.student_id == student_id))).scalars().all()]
+    for r in (await db.execute(
+            select(ClassSchedule).where(
+                ClassSchedule.instructor_id == instructor.id,
+                ClassSchedule.is_active.is_(True),
+                ClassSchedule.enrollment_id.notin_(student_enr_ids)))).scalars().all():
+        if r.day_of_week == day and _slot_overlaps(s_t, e_t, r.start_time, r.end_time):
+            raise HTTPException(status_code=409, detail={
+                "message": f"This instructor already has a weekly class on {day.capitalize()}s "
+                           f"{_fmt12(r.start_time)}-{_fmt12(r.end_time)} (another student) — "
+                           f"it overlaps the requested {_fmt12(s_t)}-{_fmt12(e_t)} slot.",
             })
 
     # existing dated sessions on the candidate dates (exact duplicates are skipped)

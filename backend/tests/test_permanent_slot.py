@@ -265,3 +265,33 @@ async def test_permanent_slot_refuses_overlapping_weekly_row(client, admin_user)
                                headers=h)
     assert second.status_code == 200
     assert second.json()["schedule_created"] is True
+
+
+# ---------------------------------------------------------------------------
+# The instructor's weekly row for ANOTHER student blocks the slot outright —
+# an empty row would exist that can never generate a class and would block
+# the other student's monthly saves
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_permanent_slot_refuses_instructor_weekly_clash(client, admin_user):
+    h = auth(admin_user)
+    inst = await _mk_instructor("psinst5")
+    sid_other, eid_other = await _mk_student("psoccupant", inst)
+    # another student already holds this instructor on Saturdays 10:30-11:30
+    async with TestSessionLocal() as s:
+        s.add(ClassSchedule(id=uuid.uuid4(), enrollment_id=eid_other, instructor_id=inst,
+                            day_of_week="saturday", start_time=time(10, 30), end_time=time(11, 30),
+                            frequency="weekly", is_active=True))
+        await s.commit()
+
+    sid, eid = await _mk_student("psblocked", inst)
+    r = await client.post(f"/api/v1/admin/students/{sid}/permanent-slot",
+                          json=_body(months=1), headers=h)
+    assert r.status_code == 409
+    assert "another student" in r.json()["detail"]["message"]
+    assert "10:30" in r.json()["detail"]["message"] or "10:30 AM" in r.json()["detail"]["message"]
+    # nothing was written for the blocked student
+    async with TestSessionLocal() as s:
+        rows = (await s.execute(select(ClassSchedule).where(
+            ClassSchedule.enrollment_id == eid))).scalars().all()
+        assert rows == []
