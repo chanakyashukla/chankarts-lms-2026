@@ -1994,7 +1994,8 @@ async def admin_save_monthly_schedule(
                 conflicts.append({
                     "type": "student", "date": d.isoformat(),
                     "message": f"{student.full_name} already has a class scheduled on {d.day} "
-                               f"{_MONTH_NAMES[d.month]}, {_fmt12(s_t)}-{_fmt12(e_t)}.",
+                               f"{_MONTH_NAMES[d.month]}, {_fmt12(ss.scheduled_start)}-{_fmt12(ss.scheduled_end)} "
+                               f"(overlaps your {_fmt12(s_t)}-{_fmt12(e_t)} slot).",
                 })
                 break
         # instructor busy (any student)?
@@ -2004,7 +2005,8 @@ async def admin_save_monthly_schedule(
                 conflicts.append({
                     "type": "instructor", "date": d.isoformat(),
                     "message": f"This instructor already has a class scheduled on {d.day} "
-                               f"{_MONTH_NAMES[d.month]}, {_fmt12(s_t)}-{_fmt12(e_t)}.",
+                               f"{_MONTH_NAMES[d.month]}, {_fmt12(isess.scheduled_start)}-{_fmt12(isess.scheduled_end)} "
+                               f"(overlaps your {_fmt12(s_t)}-{_fmt12(e_t)} slot).",
                 })
                 break
         # weekly timetable clashes (overlap with recurring rows)
@@ -2014,7 +2016,8 @@ async def admin_save_monthly_schedule(
                 conflicts.append({
                     "type": "instructor_weekly", "date": d.isoformat(),
                     "message": f"This instructor already has a weekly class on {day_name.capitalize()}s, "
-                               f"{_fmt12(s_t)}-{_fmt12(e_t)} (recurring timetable).",
+                               f"{_fmt12(w.start_time)}-{_fmt12(w.end_time)} "
+                               f"(overlaps your {_fmt12(s_t)}-{_fmt12(e_t)} slot).",
                 })
                 break
         for w in student_weekly:
@@ -2022,7 +2025,8 @@ async def admin_save_monthly_schedule(
                 conflicts.append({
                     "type": "student_weekly", "date": d.isoformat(),
                     "message": f"{student.full_name} already has a weekly class on {day_name.capitalize()}s, "
-                               f"{_fmt12(s_t)}-{_fmt12(e_t)} (recurring timetable).",
+                               f"{_fmt12(w.start_time)}-{_fmt12(w.end_time)} "
+                               f"(overlaps your {_fmt12(s_t)}-{_fmt12(e_t)} slot).",
                 })
                 break
 
@@ -2358,7 +2362,8 @@ async def _slot_conflict_list(db: AsyncSession, student_id: UUID, instructor_id:
                 conflicts.append({
                     "type": "instructor", "date": d.isoformat(),
                     "message": f"This instructor already has a class scheduled on {d.day} "
-                               f"{_MONTH_NAMES[d.month]}, {_fmt12(s_t)}-{_fmt12(e_t)}.",
+                               f"{_MONTH_NAMES[d.month]}, {_fmt12(isess.scheduled_start)}-{_fmt12(isess.scheduled_end)} "
+                               f"(overlaps your {_fmt12(s_t)}-{_fmt12(e_t)} slot).",
                 })
                 break
         for w in (await db.execute(
@@ -2371,7 +2376,8 @@ async def _slot_conflict_list(db: AsyncSession, student_id: UUID, instructor_id:
                 conflicts.append({
                     "type": "instructor_weekly", "date": d.isoformat(),
                     "message": f"This instructor already has a weekly class on "
-                               f"{_WEEKDAYS[d.weekday()].capitalize()}s, {_fmt12(s_t)}-{_fmt12(e_t)}.",
+                               f"{_WEEKDAYS[d.weekday()].capitalize()}s, {_fmt12(w.start_time)}-{_fmt12(w.end_time)} "
+                               f"(overlaps your {_fmt12(s_t)}-{_fmt12(e_t)} slot).",
                 })
                 break
     if student_id:
@@ -2386,7 +2392,8 @@ async def _slot_conflict_list(db: AsyncSession, student_id: UUID, instructor_id:
                 conflicts.append({
                     "type": "student", "date": d.isoformat(),
                     "message": "This student already has a class scheduled on "
-                               f"{d.day} {_MONTH_NAMES[d.month]}, {_fmt12(s_t)}-{_fmt12(e_t)}.",
+                               f"{d.day} {_MONTH_NAMES[d.month]}, {_fmt12(ss.scheduled_start)}-{_fmt12(ss.scheduled_end)} "
+                               f"(overlaps your {_fmt12(s_t)}-{_fmt12(e_t)} slot).",
                 })
                 break
         student_enrs = [e.id for e in (await db.execute(
@@ -2401,7 +2408,8 @@ async def _slot_conflict_list(db: AsyncSession, student_id: UUID, instructor_id:
                 conflicts.append({
                     "type": "student_weekly", "date": d.isoformat(),
                     "message": "This student already has a weekly class on "
-                               f"{_WEEKDAYS[d.weekday()].capitalize()}s, {_fmt12(s_t)}-{_fmt12(e_t)}.",
+                               f"{_WEEKDAYS[d.weekday()].capitalize()}s, {_fmt12(w.start_time)}-{_fmt12(w.end_time)} "
+                               f"(overlaps your {_fmt12(s_t)}-{_fmt12(e_t)} slot).",
                 })
                 break
     return conflicts
