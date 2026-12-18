@@ -12,6 +12,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,6 +33,7 @@ from app.services.access import (
     require_student_access,
 )
 from app.services.audit import record_audit
+from app.services.timetable import weekly_timetable_pdf
 from app.services.notifications import notify_user
 
 router = APIRouter()
@@ -428,6 +430,33 @@ async def list_reschedule_requests(
         item["replacement"] = _serialize(replacement) if replacement else None
         out.append(item)
     return out
+
+
+@router.get("/weekly-timetable")
+async def instructor_weekly_timetable(
+    week: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$",
+                                description="any date in the desired Mon–Sun week (default: this week)"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role([UserRole.INSTRUCTOR])),
+):
+    """Branded Mon–Sun weekly timetable PDF for the signed-in instructor.
+
+    Contains the week's dated classes (day, date, time, student, instrument,
+    online/offline mode), the fixed weekly pattern, the validity week and a
+    reschedule notice — ready to share or pin.
+    """
+    instructor = await get_instructor_for_user(db, current_user)
+    if not instructor:
+        raise HTTPException(status_code=403, detail="Instructor profile not found")
+    try:
+        pdf, filename = await weekly_timetable_pdf(db, instructor, week)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="week must be YYYY-MM-DD")
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/{session_id}")

@@ -27,6 +27,7 @@ from app.services.ids import CMAIdService
 from app.services.audit import record_audit
 from app.services.notifications import notify_user
 from app.services.email import email_service
+from app.services.timetable import weekly_timetable_pdf
 from app.config import get_settings
 import secrets
 import uuid
@@ -2647,6 +2648,30 @@ async def _compute_recurring_change(db: AsyncSession, student, enrollment, body:
         "_old_rows": old_rows,
         "_affected_objs": None,
     }
+
+
+@router.get("/instructors/{instructor_id}/weekly-timetable")
+async def admin_instructor_weekly_timetable(
+    instructor_id: UUID,
+    week: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$",
+                                description="any date in the desired Mon–Sun week (default: this week)"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_role([UserRole.ADMIN])),
+):
+    """Branded Mon–Sun weekly timetable PDF for any instructor (admin view)."""
+    instructor = (await db.execute(
+        select(Instructor).where(Instructor.id == instructor_id))).scalar_one_or_none()
+    if not instructor:
+        raise HTTPException(status_code=404, detail="Instructor not found")
+    try:
+        pdf, filename = await weekly_timetable_pdf(db, instructor, week)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="week must be YYYY-MM-DD")
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/instructors/{instructor_id}/slot-availability")

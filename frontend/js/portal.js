@@ -827,7 +827,9 @@ const Portal = (function () {
             : 'This Month';
 
         const actions = isFaculty()
-            ? '<button class="btn-p btn-p--auto btn-p--sm" data-action="new-session">＋ New Session</button>'
+            ? '<button class="btn-p btn-p--auto btn-p--sm" data-action="new-session">＋ New Session</button>' +
+              '<button class="btn-p btn-p--auto btn-p--sm btn-p--ghost" data-action="download-timetable" ' +
+              'title="Download this week\u2019s Mon\u2013Sun timetable as a branded PDF">\ud83d\udcc5 Timetable (PDF)</button>'
             : '';
 
         const sessionList = list.length
@@ -2274,6 +2276,7 @@ const Portal = (function () {
             if (action === 'new-assignment') return newAssignmentModal();
             if (action === 'new-material') return newMaterialModal();
             if (action === 'go-achievements') return go('achievements');
+            if (action === 'download-timetable') return downloadWeeklyTimetable();
             if (action === 'open-student') {
                 state.activeStudentId = id;
                 state.loaded_achievements = false;
@@ -2801,6 +2804,20 @@ const Portal = (function () {
             state.statement = null;
             await refreshAll();
         });
+    }
+
+    function thisWeekMondayIso() {
+        const t = new Date();
+        const dow = (t.getDay() + 6) % 7;
+        const mon = new Date(t.getFullYear(), t.getMonth(), t.getDate() - dow);
+        return mon.getFullYear() + '-' + String(mon.getMonth() + 1).padStart(2, '0') +
+            '-' + String(mon.getDate()).padStart(2, '0');
+    }
+
+    function downloadWeeklyTimetable() {
+        const iso = thisWeekMondayIso();
+        return openAuthedBlob('/sessions/weekly-timetable?week=' + iso,
+            'ChankArts-Timetable-' + iso + '.pdf');
     }
 
     async function openAuthedBlob(path, filename) {

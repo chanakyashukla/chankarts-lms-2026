@@ -1614,6 +1614,7 @@ const Admin = (function() {
                                                 <button class="btn btn--primary btn--sm" onclick="Admin.openInstructorProfile('${i.id}')">Open Profile</button>
                                                 <button class="btn btn--secondary btn--sm" onclick="Admin.editInstructorModal('${i.id}')">Edit</button>
                                                 <button class="btn btn--secondary btn--sm" onclick="Admin.instructorResetPin('${i.id}')">Reset PIN</button>
+                                                <button class="btn btn--secondary btn--sm" onclick="Admin.downloadInstructorTimetable('${i.id}')" title="Download this week's Mon–Sun timetable as a branded PDF">Timetable (PDF)</button>
                                                 ${i.is_active
                                                     ? `<button class="btn btn--secondary btn--sm" onclick="Admin.deactivateInstructor('${i.id}')">Deactivate</button>`
                                                     : `<button class="btn btn--secondary btn--sm" onclick="Admin.setInstructorActive('${i.id}',true)">Reactivate</button>`}
@@ -5130,6 +5131,37 @@ const Admin = (function() {
         render();
     }
 
+    async function openAuthedBlob(url, filename) {
+        try {
+            const t = localStorage.getItem('academy_token');
+            const response = await fetch(url, t ? { headers: { Authorization: 'Bearer ' + t } } : {});
+            if (!response.ok) throw new Error('Download failed');
+            const blob = await response.blob();
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = filename;
+            a.click();
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        } catch (err) {
+            showToast(err.message || 'Download failed', 'error');
+        }
+    }
+
+    function thisWeekMondayIso() {
+        const t = new Date();
+        const dow = (t.getDay() + 6) % 7;
+        const mon = new Date(t.getFullYear(), t.getMonth(), t.getDate() - dow);
+        return mon.getFullYear() + '-' + String(mon.getMonth() + 1).padStart(2, '0') +
+            '-' + String(mon.getDate()).padStart(2, '0');
+    }
+
+    function downloadInstructorTimetable(id) {
+        const iso = thisWeekMondayIso();
+        return openAuthedBlob(
+            `${API_BASE}/instructors/${id}/weekly-timetable?week=${iso}`,
+            `ChankArts-Timetable-${iso}.pdf`);
+    }
+
     async function wsPermanentSave() {
         const sid = studentWs.studentId;
         const g = id => (document.getElementById(id) || {}).value || '';
@@ -5150,7 +5182,7 @@ const Admin = (function() {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    ...(token() ? { 'Authorization': `Bearer ${token()}` } : {}),
+                    ...(localStorage.getItem('academy_token') ? { 'Authorization': `Bearer ${localStorage.getItem('academy_token')}` } : {}),
                 },
                 body: JSON.stringify(body),
             });
@@ -7470,6 +7502,7 @@ const Admin = (function() {
         wsGenerateWeekly() { wsGenerateWeekly(); },
         wsSaveMonthly() { wsSaveMonthly(); },
         wsPermanentToggle() { wsPermanentToggle(); },
+        downloadInstructorTimetable(id) { downloadInstructorTimetable(id); },
         wsPermanentSave() { wsPermanentSave(); },
         createInstructorModal() {
             createInstructorModal();
