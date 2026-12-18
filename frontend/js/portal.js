@@ -2346,20 +2346,29 @@ const Portal = (function () {
             esc(fmtLong(sess.scheduled_date)) + ' · ' +
             esc((sess.scheduled_start || '').slice(0, 5)) + '–' + esc((sess.scheduled_end || '').slice(0, 5)) +
             '</div></div>';
-        openModal(modalShell('Mark Class Completed', 'Confirm the lesson took place, then record what was covered.', '' +
+        openModal(modalShell('Mark Class Completed',
+            'One tap records that the lesson took place — the class counts towards attendance immediately. ' +
+            'Lesson details are optional; you can add them now or later.', '' +
             '<form class="form-p" id="completeForm">' +
             ctx +
-            '<div class="field-p"><label>Topics covered</label><textarea name="topics_covered" placeholder="Scales, pieces, theory…"></textarea></div>' +
-            '<div class="field-p"><label>Lesson note (how did the student do?)</label><textarea name="faculty_remarks" placeholder="Brief lesson note"></textarea></div>' +
-            '<div class="field-p"><label>Practice recommendations</label><textarea name="practice_recommendations" placeholder="What to practise before the next class"></textarea></div>' +
-            '<div class="btn-row"><button type="submit" class="btn-p">Save Completion</button>' +
+            '<details style="margin:12px 0;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--ivory)">' +
+            '<summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--text-2)">＋ Add lesson details (optional)</summary>' +
+            '<div class="field-p" style="margin-top:10px"><label>Topics covered <span style="color:var(--muted);font-weight:400">(optional)</span></label><textarea name="topics_covered" placeholder="Scales, pieces, theory…"></textarea></div>' +
+            '<div class="field-p"><label>Lesson note <span style="color:var(--muted);font-weight:400">(optional)</span></label><textarea name="faculty_remarks" placeholder="Brief lesson note"></textarea></div>' +
+            '<div class="field-p"><label>Practice recommendations / homework <span style="color:var(--muted);font-weight:400">(optional)</span></label><textarea name="practice_recommendations" placeholder="What to practise before the next class"></textarea></div>' +
+            '</details>' +
+            '<div class="btn-row"><button type="submit" class="btn-p">Mark Completed</button>' +
             '<button type="button" class="btn-p btn-p--ghost" data-modal-close>Cancel</button></div>' +
             '</form>'));
         document.getElementById('completeForm').addEventListener('submit', async function (e) {
             e.preventDefault();
-            if (!window.confirm('Mark this class as completed? This records that the lesson took place.')) return;
             const data = Object.fromEntries(new FormData(e.target).entries());
-            await api('/sessions/' + id + '/complete', { method: 'POST', body: JSON.stringify(data) });
+            try {
+                await api('/sessions/' + id + '/complete', { method: 'POST', body: JSON.stringify(data) });
+            } catch (err) {
+                toast(err.message || 'Could not mark the class completed', 'error');
+                return;
+            }
             closeModal();
             toast('Class marked completed');
             state.sessions = [];

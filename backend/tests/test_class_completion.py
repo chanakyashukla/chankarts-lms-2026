@@ -181,6 +181,41 @@ async def test_instructor_completes_class_with_notes(client, setup_world):
 
 
 # ---------------------------------------------------------------------------
+# 1b. Attendance marking works with NO lesson details at all — the details
+#     are optional so faculty can record a class in one tap
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_completion_with_no_details_is_allowed(client, setup_world):
+    w = setup_world
+    async with TestSessionLocal() as db:
+        sess = await _mk_session(db, w["enrollment_id"], w["student_id"], w["instructor_id"], 1)
+        await db.commit()
+        sid = str(sess.id)
+
+    # completely empty body — no topics, no notes, no homework
+    r = await client.post(f"/api/v1/sessions/{sid}/complete", json={},
+                          headers=auth(w["instructor"]))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "completed"
+    assert body["topics_covered"] is None
+    assert body["faculty_remarks"] is None
+    assert body["practice_recommendations"] is None
+
+    # whitespace-only details are also accepted (never required)
+    async with TestSessionLocal() as db:
+        sess2 = await _mk_session(db, w["enrollment_id"], w["student_id"], w["instructor_id"], 2)
+        await db.commit()
+        sid2 = str(sess2.id)
+    r2 = await client.post(f"/api/v1/sessions/{sid2}/complete",
+                           json={"topics_covered": "   ", "faculty_remarks": "",
+                                 "practice_recommendations": ""},
+                           headers=auth(w["instructor"]))
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["status"] == "completed"
+
+
+# ---------------------------------------------------------------------------
 # 2. Duplicate completion is rejected (idempotent protection)
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
